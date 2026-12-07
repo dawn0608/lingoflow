@@ -1,0 +1,18 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.pyright/
+.mypy_cache/
+.DS_Store
+
+.env
+*.tmp
+
+# Downloaded corpora and resumable work files
+data/raw/
+data/work/
+
+# Temporary planning artifacts
+docs/plans/

@@ -1,0 +1,70 @@
+{
+  "generated_at": "2026-12-07T14:10:02.098689+00:00",
+  "word_count": 8000,
+  "model": "deepseek-flash[1m]",
+  "prompt_sha256": "e31fa321cf6eab301e1550c8b73704ee65e128738463b99f739dff7ff032d6fa",
+  "sources_sha256": {
+    "ecdict.csv": "d1ecbdf9ee2b920afb6f430ca6b6bb9f559588cf0dff86e04bd255f9390843cc",
+    "cmn_sentences.tsv.bz2": "688ad4e0a171731b99737b488757173a41bef495561b3db906c114aba673ccfc",
+    "cmn-eng_links.tsv.bz2": "d7e5147b9674e35421ea0468fd44eda77c6b3b3af4fe5ad11d03841b878d71ff",
+    "eng_sentences.tsv.bz2": "06f0fe7ea94fb93fda0d5d75822890cfd0e7160ae5f535c6b8fea7e2c04db1fd"
+  },
+  "build_stats": {
+    "total": 8000,
+    "selected_used": 7996,
+    "reserve_used": 4,
+    "skipped_missing": 0,
+    "skipped_invalid": 4,
+    "skipped_duplicate": 0,
+    "tag_counts": {
+      "cet4": 3758,
+      "cet6": 5304,
+      "ielts": 4242,
+      "toefl": 5063,
+      "travel": 227
+    },
+    "source_counts": {
+      "deepseek": 8000
+    }
+  },
+  "selection_stats": {
+    "target": 8000,
+    "selected": 8000,
+    "reserve": 300,
+    "tag_counts": {
+      "cet4": 3760,
+      "cet6": 5306,
+      "ielts": 4242,
+      "toefl": 5059,
+      "travel": 227
+    },
+    "shortfall": 0,
+    "minimums_met": {
+      "cet4": true,
+      "cet6": true,
+      "ielts": true,
+      "toefl": true,
+      "travel": true
+    }
+  },
+  "tatoeba_stats": {
+    "candidates": 8300,
+    "matched_words": 5686,
+    "examples": 5587,
+    "coverage": 0.6731,
+    "used_sentences": 5587,
+    "source_counts": {
+      "tatoeba": 5587
+    }
+  },
+  "llm_usage": {
+    "usage": {
+      "input_tokens": 544521,
+      "output_tokens": 1069445,
+      "requests": 337
+    },
+    "failures": [],
+    "prompt_sha256": "e31fa321cf6eab301e1550c8b73704ee65e128738463b99f739dff7ff032d6fa",
+    "model": "deepseek-flash[1m]"
+  }
+}
