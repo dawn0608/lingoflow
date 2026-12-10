@@ -1,52 +1,36 @@
-# 项目开发规范
+# lingoflow 开发规范
 
-继承全局 `AGENTS.md`，仅保留适用于当前项目的规则。技术选型以现有项目为准；仅在技术未定且符合需求时采用以下默认方案。
+继承全局 `AGENTS.md`；本文件仅记录本项目特有事实、命令与硬约束。
 
-## 项目约定
+## 项目定位
 
-- 启动、检查、构建及部署命令以根 `README.md`、其引用文档和项目脚本为准，不猜测或编造命令。
-- 模块文档放在根目录 `docs/`；只在对应任务需要时读取。
-- 新增或修改用户可见行为、接口、配置、部署或使用方式时，同步更新相关文档。
-- `docs/` 仅保留对后续开发有实际价值、与当前实现一致的架构设计、关键约束和操作文档；避免堆积临时计划、过程记录、重复说明及无效文档。
-- 优先更新或合并现有文档，不为每次任务新建文档；开发过程中发现过期、重复或无用内容时及时修正或清理，删除前确认没有有效引用或仍需保留的信息。
-- 环境差异和敏感参数通过配置注入。环境文件、缓存、日志及本地数据不入库；`.env.example` 仅包含公开变量名、分组说明和非敏感示例值。
-- 测试环境与生产环境隔离，不使用生产数据进行常规开发和测试。
+- 构建 8,000 词高质量英语词汇 JSONL 数据集（`data/words.jsonl`）的 Python 数据流水线，融合 ECDICT 词库释义、Tatoeba 候选例句与 DeepSeek 批量生成例句。
 
-## 工程与技术选型
+## 常用命令
 
-- 已有项目沿用有效架构和依赖，不为统一技术栈而重构。
-- 新项目默认优先单仓库模块化单体；全栈项目可采用 `backend/`、`frontend/` 分层。
+- 安装同步：`uv sync`
+- 代码与类型检查：`uv run ruff check .`、`uv run ruff format --check .`、`uv run pyright`
+- 单元测试：`uv run pytest -q`
+- 数据校验与流水线：`uv run lingoflow validate data/words.jsonl --expect 8000`；完整复现命令见 [README.md](README.md)
 
-### 后端与数据
+## 目录与模块
 
-- Python 后端及脚本默认使用 `uv` 管理依赖和锁文件，Ruff 做 lint，Pyright 做类型检查，pytest 做测试。
-- Python HTTP API 默认采用 FastAPI + Pydantic。
-- 服务端关系数据库默认采用 PostgreSQL；Python 项目使用 SQLAlchemy + Alembic。轻量单机或嵌入式场景可采用 SQLite。
-- 依赖增删使用 `uv add` / `uv remove`；锁文件通过 `uv lock` 更新，禁止手动修改 `uv.lock`。版本约束按兼容性及项目需求确定。
-- 数据库 Schema 变更必须使用 Alembic migration。可通过 `--autogenerate` 生成初稿，但必须审查迁移内容；禁止绕过迁移流程直接修改受管理的数据库结构。
-- Redis 仅在需要缓存、队列或协调能力时引入。
+- `src/lingoflow/`：核心流水线包（`cli.py`、`pipeline.py`、`ecdict.py`、`selection.py`、`senses.py`、`tatoeba.py`、`llm.py`、`examples.py`、`schema.py`、`config.py`）
+- `prompts/`：例句生成 Markdown 提示词模板（`generate_examples.md`）
+- `data/`：正式交付物（`words.jsonl`、`words.meta.json`、`SOURCES.md`、`travel_words.txt`）；`data/raw/` 与 `data/work/` 为已忽略的本地中间目录
+- `tests/`：pytest 单元测试（含 `respx` HTTP mock）
+- `docs/`：流水线设计文档
 
-### 前端
+## 项目约束
 
-- 简单静态页面优先原生 HTML/CSS；交互应用默认采用 React + TypeScript（strict）+ Vite + pnpm，新 React 项目使用 ESLint。
-- 需要 SSR、预渲染或服务端组件时采用 Next.js。
-- 需要样式方案或组件库时优先考虑 Tailwind CSS + shadcn/ui。
-- OpenAPI 对接优先生成类型与客户端；禁止手动修改生成文件，应修改源定义后重新生成。
-- 浏览器端只使用允许公开的配置，不暴露密钥。
-- 全栈项目优先使用统一对外入口，通过 `/api` 等路径转发后端请求；API 地址优先采用相对路径。
-- 组件测试按需使用 Vitest + React Testing Library。
+- Python `>=3.12`，依赖通过 `uv add` / `uv remove` 增删、`uv lock` 更新，禁止手改 `uv.lock`。
+- `prompts/` 模板纳入版本管理，变量用 `{}`、字面量花括号用 `{{}}` 转义；修改提示词或例句生成逻辑时先用小样本冒烟（`--limit`）并验收真实输出。
+- `examples` 复用环境中的 `ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN`、`ANTHROPIC_MODEL`，按批写 `data/work/generated/` 支持断点续跑，禁止打印或落盘凭据。
+- `data/words.jsonl` 须严格满足 8,000 条唯一小写纯字母词（3–20 位）、有效音标与释义、无重复例句及 Tatoeba `source_id` 署名要求；`data/words.jsonl` 与 `data/words.meta.json` 为正式产物，不得随意清空或覆盖。
 
-## 构建与部署
+## 按任务查阅
 
-- 自管单服务器默认采用 Linux + Docker Compose；托管应用或静态站点优先使用目标平台支持的部署方式。
-- 容器镜像和依赖默认使用官方源；网络受限时可切换至可信且经过验证的镜像源，保持 TLS 校验开启。
-- Docker 部署配置应区分本地运行与服务器运行环境，敏感值不得提交到仓库。
-
-## 智能体开发与评测
-
-仅适用于包含模型调用或工具调用的业务功能。
-
-- 简单场景优先采用直接模型调用或最小工作流；需要状态编排、持久恢复或复杂分支时优先考虑 LangGraph。
-- LangChain 相关开发优先通过 MCP LangChain Docs 查询官方文档。
-- 业务提示词按业务存放在根目录 `prompts/` 下，使用 Markdown 模板，纳入版本管理并随应用发布；模板变量使用 `{}`，字面量花括号使用 `{{}}` 转义。
-- 模型相关功能通过真实调用和代表性业务案例验收；行为变更时回归受影响案例。
+| 涉及任务 | 先读文档 |
+| --- | --- |
+| 选词、释义、Tatoeba 匹配与 DeepSeek 生成口径 | [数据流水线设计](docs/data-pipeline.md) |
+| 词库与例句许可及署名要求 | [数据来源与许可](data/SOURCES.md) |
