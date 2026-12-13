@@ -9,44 +9,75 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = PROJECT_ROOT / "data"
 RAW_DIR = DATA_DIR / "raw"
 WORK_DIR = DATA_DIR / "work"
-GENERATED_DIR = WORK_DIR / "generated"
+ENRICHED_DIR = WORK_DIR / "enriched"
 PROMPTS_DIR = PROJECT_ROOT / "prompts"
 
 ECDICT_PATH = RAW_DIR / "ecdict.csv"
-TATOEBA_CMN_SENTENCES = RAW_DIR / "cmn_sentences.tsv.bz2"
-TATOEBA_LINKS = RAW_DIR / "cmn-eng_links.tsv.bz2"
-TATOEBA_ENG_SENTENCES = RAW_DIR / "eng_sentences.tsv.bz2"
+IPA_DICT_PATH = RAW_DIR / "en_US.txt"
 
 SELECTED_PATH = WORK_DIR / "selected.jsonl"
 RESERVE_PATH = WORK_DIR / "reserve.jsonl"
-TATOEBA_EXAMPLES_PATH = WORK_DIR / "tatoeba_examples.jsonl"
-TATOEBA_STATS_PATH = WORK_DIR / "tatoeba_stats.json"
 SELECTION_STATS_PATH = WORK_DIR / "selection_stats.json"
+LLM_USAGE_PATH = WORK_DIR / "llm_usage.json"
 CHECKSUMS_PATH = WORK_DIR / "checksums.txt"
+
 FINAL_WORDS_PATH = DATA_DIR / "words.jsonl"
 FINAL_META_PATH = DATA_DIR / "words.meta.json"
 TRAVEL_WORDS_PATH = DATA_DIR / "travel_words.txt"
-PROMPT_PATH = PROMPTS_DIR / "generate_examples.md"
+MODERN_WORDS_PATH = DATA_DIR / "modern_words.txt"
+PROMPT_PATH = PROMPTS_DIR / "enrich_words.md"
 
 ECDICT_URL = "https://raw.githubusercontent.com/skywind3000/ECDICT/master/ecdict.csv"
-TATOEBA_URLS: dict[Path, str] = {
-    TATOEBA_CMN_SENTENCES: (
-        "https://downloads.tatoeba.org/exports/per_language/cmn/cmn_sentences.tsv.bz2"
-    ),
-    TATOEBA_LINKS: ("https://downloads.tatoeba.org/exports/per_language/cmn/cmn-eng_links.tsv.bz2"),
-    TATOEBA_ENG_SENTENCES: (
-        "https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences.tsv.bz2"
-    ),
+IPA_DICT_URL = "https://raw.githubusercontent.com/open-dict-data/ipa-dict/master/data/en_US.txt"
+
+EXAM_TAGS = ("cet4", "cet6", "ielts", "toefl")
+ALL_TAGS = (*EXAM_TAGS, "oxford", "travel")
+
+TOPICS = (
+    "daily",
+    "travel",
+    "work",
+    "business",
+    "tech",
+    "health",
+    "education",
+    "society",
+    "nature",
+    "science",
+    "culture",
+    "emotion",
+    "social",
+    "law",
+    "action",
+    "description",
+)
+GENERAL_TOPICS = frozenset({"action", "description"})
+CONCRETE_TOPICS = tuple(topic for topic in TOPICS if topic not in GENERAL_TOPICS)
+
+# Compatible topic pairs allowed only when balancing leftover words at the end of a level window.
+COMPATIBLE_TOPIC_PAIRS: dict[str, tuple[str, ...]] = {
+    "daily": ("health", "travel", "social", "business"),
+    "travel": ("daily", "nature", "culture", "social"),
+    "work": ("business", "tech", "education", "social"),
+    "business": ("work", "society", "law", "daily"),
+    "tech": ("science", "work", "education", "business"),
+    "health": ("daily", "science", "emotion", "nature"),
+    "education": ("science", "culture", "work", "tech"),
+    "society": ("law", "culture", "business", "social"),
+    "nature": ("science", "travel", "health", "society"),
+    "science": ("tech", "nature", "health", "education"),
+    "culture": ("society", "education", "travel", "emotion"),
+    "emotion": ("social", "health", "culture", "daily"),
+    "social": ("emotion", "daily", "society", "work"),
+    "law": ("society", "business", "work", "social"),
 }
 
-TARGET_TAGS = ("cet4", "cet6", "ielts", "toefl")
-ALL_TAGS = (*TARGET_TAGS, "travel", "general")
-
+# Unified modern POS tags (vt./vi. merged into v.).
 POS_ALIASES = {
     "n": "n.",
     "v": "v.",
-    "vt": "vt.",
-    "vi": "vi.",
+    "vt": "v.",
+    "vi": "v.",
     "adj": "adj.",
     "a": "adj.",
     "adv": "adv.",
@@ -55,16 +86,12 @@ POS_ALIASES = {
     "conj": "conj.",
     "pron": "pron.",
     "num": "num.",
-    "art": "art.",
     "int": "int.",
     "interj": "int.",
-    "aux": "aux.",
-    "abbr": "abbr.",
 }
 ALLOWED_POS = frozenset(POS_ALIASES.values())
 
-# Function words and other low-value entries that should not occupy vocabulary
-# slots. Content words (including basic verbs/nouns) are intentionally kept.
+# Function words that should not occupy vocabulary slots.
 STOPWORDS = frozenset(
     {
         "the",
@@ -248,11 +275,13 @@ STOPWORDS = frozenset(
         "enough",
         "much",
         "many",
+        "all",
     }
 )
 
 SENSITIVE_WORDS = frozenset(
     {
+        "ass",
         "asshole",
         "bastard",
         "bitch",
@@ -274,52 +303,423 @@ SENSITIVE_WORDS = frozenset(
     }
 )
 
-TATOEBA_NAMES = frozenset(
+# Archaic spellings, trademarks, low-value cardinal numbers, ultra-basic elementary words,
+# and obsolete/proper-noun entries that waste slots for a CET4+ learner.
+EXTRA_EXCLUDED_WORDS = frozenset(
     {
-        "tom",
-        "mary",
-        "john",
-        "james",
-        "david",
-        "michael",
-        "robert",
-        "peter",
-        "susan",
-        "linda",
-        "sarah",
-        "jane",
-        "alice",
-        "bob",
-        "mike",
-        "jack",
-        "bill",
-        "anna",
-        "kate",
+        # Cardinal numbers, weekdays, months
+        "one",
+        "two",
+        "three",
+        "four",
+        "five",
+        "six",
+        "seven",
+        "eight",
+        "nine",
+        "ten",
+        "eleven",
+        "twelve",
+        "thirteen",
+        "fourteen",
+        "fifteen",
+        "sixteen",
+        "seventeen",
+        "eighteen",
+        "nineteen",
+        "twenty",
+        "thirty",
+        "forty",
+        "fifty",
+        "sixty",
+        "seventy",
+        "eighty",
+        "ninety",
+        "hundred",
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday",
+        "january",
+        "february",
+        "april",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
+        # Ultra-basic elementary words every CET4 learner already knows permanently
+        "say",
+        "get",
+        "make",
+        "know",
+        "see",
+        "come",
+        "take",
+        "give",
+        "good",
+        "bad",
+        "big",
+        "small",
+        "new",
+        "old",
+        "hot",
+        "cold",
+        "red",
+        "blue",
+        "green",
+        "black",
+        "white",
+        "yellow",
+        "pink",
+        "boy",
+        "girl",
+        "man",
+        "woman",
+        "cat",
+        "dog",
+        "pig",
+        "cow",
+        "dad",
+        "mom",
+        "mum",
+        "father",
+        "mother",
+        "brother",
+        "sister",
+        "son",
+        "daughter",
+        "day",
+        "night",
+        "sun",
+        "moon",
+        "sky",
+        "water",
+        "milk",
+        "tea",
+        "egg",
+        "eat",
+        "drink",
+        "sit",
+        "run",
+        "walk",
+        "sleep",
+        "book",
+        "pen",
+        "bag",
+        "box",
+        "cup",
+        "hat",
+        "bed",
+        "car",
+        "bus",
+        "bike",
+        "door",
+        "hand",
+        "head",
+        "eye",
+        "ear",
+        "nose",
+        "mouth",
+        "foot",
+        "leg",
+        "arm",
+        "name",
+        "home",
+        "room",
+        "school",
+        "teacher",
+        "student",
+        "friend",
+        "family",
+        "hello",
+        "bye",
+        "goodbye",
+        "please",
+        "thank",
+        "thanks",
+        "sorry",
+        "now",
+        "today",
+        "tomorrow",
+        "yesterday",
+        "year",
+        "month",
+        "week",
+        "hour",
+        "time",
+        "way",
+        "thing",
+        "people",
+        "person",
+        "child",
+        "world",
+        "life",
+        "work",
+        "play",
+        "love",
+        "like",
+        "want",
+        "need",
+        "look",
+        "ask",
+        "tell",
+        "help",
+        "use",
+        "find",
+        "think",
+        "feel",
+        "try",
+        "call",
+        "put",
+        "let",
+        "keep",
+        "begin",
+        "start",
+        "stop",
+        "open",
+        "close",
+        "buy",
+        "sell",
+        "pay",
+        "read",
+        "write",
+        "speak",
+        "talk",
+        "listen",
+        "hear",
+        "watch",
+        "wait",
+        "live",
+        "die",
+        "first",
+        "second",
+        "third",
+        "last",
+        "next",
+        "long",
+        "short",
+        "high",
+        "low",
+        "fast",
+        "slow",
+        "happy",
+        "sad",
+        "nice",
+        "fine",
+        "great",
+        "easy",
+        "hard",
+        "right",
+        "wrong",
+        "true",
+        "false",
+        "full",
+        "empty",
+        "clean",
+        "dirty",
+        "young",
+        "tall",
+        "fat",
+        "thin",
+        "rich",
+        "poor",
+        "free",
+        "busy",
+        "late",
+        "early",
+        "well",
+        "best",
+        "better",
+        "worse",
+        "worst",
+        "little",
+        "lot",
+        "own",
+        "back",
+        "part",
+        "place",
+        "money",
+        "food",
+        "apple",
+        "fish",
+        "bird",
+        "tree",
+        "flower",
+        "rain",
+        "snow",
+        "wind",
+        "fire",
+        "city",
+        "town",
+        "road",
+        "house",
+        "shop",
+        "desk",
+        "chair",
+        "table",
+        "window",
+        "clock",
+        "phone",
+        "music",
+        "movie",
+        "game",
+        "sport",
+        "color",
+        "number",
+        "word",
+        "story",
+        "question",
+        "answer",
+        "problem",
+        "idea",
+        # Archaic spellings, trademarks, abbreviations, and obsolete entries
+        "xerox",
+        "equipe",
+        "vitamine",
+        "accessary",
+        "systematical",
+        "protend",
+        "seminate",
+        "whilst",
+        "amidst",
+        "amongst",
+        "alas",
+        "hurrah",
+        "cigaret",
+        "aeroplane",
+        "plutocrat",
+        "ampere",
+        "ohm",
+        "fahrenheit",
+        "workpiece",
+        "anode",
+        "photoelectric",
+        "radium",
+        "ferrous",
+        "datum",
+        "dynamical",
+        "whatsoever",
+        "cos",
+        "gosh",
+        "bra",
+        "nope",
+        "yeah",
+        "okay",
+        "telex",
+        "harry",
     }
 )
 
-MIN_TAG_COUNTS = {
-    "cet4": 500,
-    "cet6": 500,
-    "ielts": 500,
-    "toefl": 500,
-    "travel": 100,
+# Explicit British/variant -> mainstream US preferred spelling map for deduplication.
+SPELLING_VARIANT_TO_PREFERRED: dict[str, str] = {
+    "aeroplane": "airplane",
+    "aluminium": "aluminum",
+    "analyse": "analyze",
+    "apologise": "apologize",
+    "armour": "armor",
+    "behaviour": "behavior",
+    "calibre": "caliber",
+    "catalogue": "catalog",
+    "categorise": "categorize",
+    "centimetre": "centimeter",
+    "centre": "center",
+    "cheque": "check",
+    "cigaret": "cigarette",
+    "colour": "color",
+    "criticise": "criticize",
+    "defence": "defense",
+    "dialog": "dialogue",
+    "dishonour": "dishonor",
+    "emphasise": "emphasize",
+    "endeavour": "endeavor",
+    "esthetic": "aesthetic",
+    "favour": "favor",
+    "favourite": "favorite",
+    "fibre": "fiber",
+    "flavour": "flavor",
+    "fulfil": "fulfill",
+    "gaol": "jail",
+    "gramme": "gram",
+    "grey": "gray",
+    "harbour": "harbor",
+    "honour": "honor",
+    "humour": "humor",
+    "jewellery": "jewelry",
+    "kerb": "curb",
+    "kilometre": "kilometer",
+    "labour": "labor",
+    "licence": "license",
+    "litre": "liter",
+    "marvellous": "marvelous",
+    "meagre": "meager",
+    "metre": "meter",
+    "minimise": "minimize",
+    "modernise": "modernize",
+    "mould": "mold",
+    "neighbour": "neighbor",
+    "neighbourhood": "neighborhood",
+    "odour": "odor",
+    "offence": "offense",
+    "organise": "organize",
+    "plough": "plow",
+    "practise": "practice",
+    "programme": "program",
+    "pyjamas": "pajamas",
+    "realise": "realize",
+    "recognise": "recognize",
+    "rumour": "rumor",
+    "savour": "savor",
+    "skilful": "skillful",
+    "specialise": "specialize",
+    "splendour": "splendor",
+    "storey": "story",
+    "summarise": "summarize",
+    "theatre": "theater",
+    "tyre": "tire",
+    "vapour": "vapor",
+    "vigour": "vigor",
+    "woollen": "woolen",
 }
 
+MIN_TAG_COUNTS = {
+    "cet4": 2500,
+    "cet6": 3000,
+    "ielts": 2500,
+    "toefl": 2500,
+    "oxford": 1800,
+    "travel": 200,
+}
+
+# Target counts per difficulty level for an 8,000-word dataset (1,000 days * 8 words).
+LEVEL_TARGET_RATIOS: dict[int, float] = {
+    1: 0.20,  # 1,600 words -> Day 1-200: foundational reactivation
+    2: 0.25,  # 2,000 words -> Day 201-450: CET4 core & daily practical
+    3: 0.25,  # 2,000 words -> Day 451-700: CET6 & workplace/media
+    4: 0.20,  # 1,600 words -> Day 701-900: IELTS/TOEFL upper intermediate
+    5: 0.10,  #   800 words -> Day 901-1000: advanced reading & precision
+}
+
+WORDS_PER_DAY = 8
 DEFAULT_TARGET = 8000
 DEFAULT_RESERVE = 300
-DEFAULT_TRAVEL_CAP = 300
-GENERAL_FREQ_LIMIT = 20_000
+MAX_PRACTICAL_FREQ_RANK = 15_000
 UNKNOWN_FREQ = 1_000_000
 
-LLM_BATCH_SIZE = 25
-LLM_CONCURRENCY = 4
+DEEPSEEK_BASE_URL = "https://api.deepseek.com"
+DEEPSEEK_MODEL = "deepseek-chat"
+LLM_BATCH_SIZE = 12
+LLM_CONCURRENCY = 10
 LLM_MAX_TOKENS = 8192
-LLM_TEMPERATURE = 0.6
-ANTHROPIC_VERSION = "2023-06-01"
+LLM_TEMPERATURE = 0.4
 
 WORD_RE = re.compile(r"^[a-z]{3,20}$")
-CJK_RE = re.compile(r"[一-鿿]")
+CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 URL_RE = re.compile(r"(?:https?://|www\.)", re.IGNORECASE)
 EMAIL_RE = re.compile(r"\b[\w.+-]+@[\w.-]+\.\w+\b")
 TOKEN_RE = re.compile(r"[a-z]+(?:'[a-z]+)?")

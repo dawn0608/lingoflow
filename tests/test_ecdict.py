@@ -2,12 +2,7 @@ from __future__ import annotations
 
 import csv
 
-from lingoflow.ecdict import (
-    iter_records,
-    normalize_phonetic,
-    parse_exchange,
-    parse_tags,
-)
+from lingoflow.ecdict import iter_records, parse_exchange, parse_tags, simple_forms
 
 HEADER = [
     "word",
@@ -26,24 +21,19 @@ HEADER = [
 ]
 
 
-def test_normalize_phonetic() -> None:
-    assert normalize_phonetic("ə'bændən") == "/əˈbændən/"
-    assert normalize_phonetic("[hʊd]") == "/hʊd/"
-    assert normalize_phonetic("hʊd; hʊd") == "/hʊd/"
-    assert normalize_phonetic("әˈbæk") == "/əˈbæk/"
-    assert normalize_phonetic(".entəˈtein") == "/ˌentəˈtein/"
-    assert normalize_phonetic("pə:l") == "/pəːl/"
-    assert normalize_phonetic("") is None
-    assert normalize_phonetic("苹果") is None
-
-
 def test_parse_tags_and_exchange() -> None:
     assert parse_tags("cet4 cet6 ielts") == frozenset({"cet4", "cet6", "ielts"})
-    assert parse_exchange("p:abandoned/i:abandoning/3:abandons/d:abandoned") == {
-        "abandoned",
-        "abandoning",
-        "abandons",
-    }
+    info = parse_exchange("0:abandon/1:dp/p:abandoned/i:abandoning/3:abandons", word="abandoned")
+    assert info.lemma == "abandon"
+    assert info.inflection_codes == "dp"
+    assert info.forms == frozenset({"abandoning", "abandons"})
+
+
+def test_simple_forms_excludes_base_word() -> None:
+    forms = simple_forms("study")
+    assert "studies" in forms
+    assert "studied" in forms
+    assert "study" not in forms
 
 
 def test_iter_records_handles_quoted_newlines(tmp_path) -> None:

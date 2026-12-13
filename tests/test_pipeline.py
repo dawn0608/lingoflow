@@ -1,91 +1,81 @@
 from __future__ import annotations
 
-from lingoflow.pipeline import build_dataset, example_contains_word, make_entry
-from lingoflow.schema import Example, Source
+from lingoflow.llm import EnrichedWord
+from lingoflow.pipeline import build_dataset
+from lingoflow.schema import Collocation, Example, Sense, Topic
 from lingoflow.selection import Candidate
-from lingoflow.senses import Sense
+from lingoflow.senses import Sense as RefSense
 
 
-def make_candidate(word: str) -> Candidate:
+def make_candidate(word: str, *, rank: int = 100, lemma: str | None = None) -> Candidate:
     return Candidate(
         word=word,
-        phonetic="/test/",
-        senses=(Sense(pos="n.", cn=("测试",)),),
+        phonetic="/tɛst/",
+        senses=(RefSense(pos="n.", cn=("测试",)),),
         tags=frozenset({"cet4"}),
-        freq_rank=100,
-        collins=5,
+        raw_tags=frozenset({"cet4"}),
+        rank=rank,
+        level=1,
+        collins=4,
         oxford=1,
-        forms=frozenset({word}),
+        forms=frozenset({f"{word}s"}),
+        lemma=lemma,
     )
 
 
-def make_example(en: str, *, source: Source = "deepseek", source_id: str | None = None) -> Example:
-    return Example(en=en, zh="这是一个中文翻译。", source=source, source_id=source_id)
+def make_enriched(
+    word: str,
+    *,
+    topic: Topic = "daily",
+    en: str | None = None,
+    zh: str | None = None,
+) -> EnrichedWord:
+    return EnrichedWord(
+        word=word,
+        phonetic="/tɛst/",
+        senses=(Sense(pos="n.", cn=["测试"]),),
+        collocations=(
+            Collocation(en=f"fresh {word}", zh="新鲜词"),
+            Collocation(en=f"buy {word}", zh="购买词"),
+        ),
+        example=Example(
+            en=en or f"We bought a fresh {word} from the neighborhood market today.",
+            zh=zh or f"我们今天在附近市场买了一个新鲜的{word}。",
+        ),
+        topic=topic,
+        scene="shopping",
+    )
 
 
-def test_build_uses_reserve_to_fill_gaps() -> None:
-    selected = [make_candidate("apple")]
-    reserve = [make_candidate("banana")]
-    examples = {
-        "apple": make_example("I bought a fresh apple at the market."),
-        "banana": make_example("She bought a yellow banana at the market."),
-    }
-    result = build_dataset(selected, reserve, {}, examples, expect=2)
-    assert [entry.word for entry in result.entries] == ["apple", "banana"]
+def test_build_uses_reserve_and_assigns_days() -> None:
+    base_words = ["apple", "bread", "coffee", "dinner", "fruit", "lunch", "salad", "sugar"]
+    selected = [make_candidate(w, rank=100 + i) for i, w in enumerate(base_words)]
+    reserve = [make_candidate("tomato", rank=200)]
+
+    enriched = {w: make_enriched(w) for w in base_words[:-1]}
+    enriched["tomato"] = make_enriched("tomato")
+
+    result = build_dataset(selected, reserve, enriched, expect=8, words_per_day=8)
+    assert len(result.entries) == 8
     assert result.stats["reserve_used"] == 1
+    assert {entry.day for entry in result.entries} == {1}
+    assert "tomato" in {entry.word for entry in result.entries}
 
 
-def test_build_skips_duplicate_sentences() -> None:
-    selected = [make_candidate("apple"), make_candidate("banana")]
-    reserve = [make_candidate("cherry")]
-    shared = make_example("I ate an apple and a banana after lunch.")
-    examples = {
-        "apple": shared,
-        "banana": shared,
-        "cherry": make_example("I picked a ripe cherry from the tree."),
-    }
-    result = build_dataset(selected, reserve, {}, examples, expect=2)
-    assert [entry.word for entry in result.entries] == ["apple", "cherry"]
-    assert result.stats["skipped_duplicate"] == 1
+def test_build_skips_duplicate_zh_and_filters_dangling_lemma() -> None:
+    words = ["apple", "bread", "coffee", "dinner", "fruit", "lunch", "salad", "sugar"]
+    selected = [make_candidate(w, rank=100 + i) for i, w in enumerate(words)]
+    selected[0].lemma = "nonexistent"
+    reserve = [make_candidate("tomato", rank=200)]
 
+    enriched = {w: make_enriched(w) for w in words}
+    # Force duplicate zh translation on "sugar" so reserve "tomato" replaces it.
+    enriched["sugar"] = make_enriched("sugar", zh=enriched["apple"].example.zh)
+    enriched["tomato"] = make_enriched("tomato")
 
-def test_example_contains_inflected_form() -> None:
-    candidate = make_candidate("abandon")
-    candidate.forms = frozenset({"abandon", "abandoned"})
-    example = make_example("They abandoned the old house years ago.")
-    assert example_contains_word(candidate, example)
-
-
-def test_make_entry_drops_english_laced_definitions() -> None:
-    candidate = make_candidate("rose")
-    candidate.senses = (
-        Sense(pos="n.", cn=("玫瑰",)),
-        Sense(pos="vt.", cn=("使成玫瑰色 rise的过去式",)),
-    )
-    entry = make_entry(candidate, make_example("I gave her a red rose."))
-    assert len(entry.senses) == 1
-    assert entry.senses[0].cn == ["玫瑰"]
-
-
-def test_build_prefers_deepseek_by_default() -> None:
-    candidate = make_candidate("apple")
-    tatoeba = {
-        "apple": make_example(
-            "I ate a red apple after lunch.",
-            source="tatoeba",
-            source_id="eng:1/cmn:2",
-        )
-    }
-    generated = {"apple": make_example("She bought a green apple at the market.")}
-    default_result = build_dataset([candidate], [], tatoeba, generated, expect=1)
-    assert default_result.entries[0].example.source == "deepseek"
-
-    tatoeba_result = build_dataset(
-        [candidate],
-        [],
-        tatoeba,
-        generated,
-        expect=1,
-        prefer_tatoeba=True,
-    )
-    assert tatoeba_result.entries[0].example.source == "tatoeba"
+    result = build_dataset(selected, reserve, enriched, expect=8, words_per_day=8)
+    words_out = {entry.word for entry in result.entries}
+    assert "tomato" in words_out
+    assert "sugar" not in words_out
+    apple = next(e for e in result.entries if e.word == "apple")
+    assert apple.lemma is None

@@ -1,70 +1,114 @@
 {
-  "generated_at": "2026-12-07T14:10:02.098689+00:00",
+  "generated_at": "2026-12-13T15:03:18.098525+00:00",
   "word_count": 8000,
-  "model": "deepseek-flash[1m]",
-  "prompt_sha256": "e31fa321cf6eab301e1550c8b73704ee65e128738463b99f739dff7ff032d6fa",
+  "days": 1000,
+  "words_per_day": 8,
+  "model": "deepseek-chat",
+  "prompt_sha256": "f500bb8e0d1a378e13cc8ce97692e7c80424518b3c6cda388a9d6392dd59ac48",
   "sources_sha256": {
     "ecdict.csv": "d1ecbdf9ee2b920afb6f430ca6b6bb9f559588cf0dff86e04bd255f9390843cc",
-    "cmn_sentences.tsv.bz2": "688ad4e0a171731b99737b488757173a41bef495561b3db906c114aba673ccfc",
-    "cmn-eng_links.tsv.bz2": "d7e5147b9674e35421ea0468fd44eda77c6b3b3af4fe5ad11d03841b878d71ff",
-    "eng_sentences.tsv.bz2": "06f0fe7ea94fb93fda0d5d75822890cfd0e7160ae5f535c6b8fea7e2c04db1fd"
+    "en_US.txt": "2af6f154a5c363275f052d1f85acedef38ed185ca9745aa4314be77f6b70de67"
   },
   "build_stats": {
     "total": 8000,
-    "selected_used": 7996,
-    "reserve_used": 4,
-    "skipped_missing": 0,
-    "skipped_invalid": 4,
-    "skipped_duplicate": 0,
-    "tag_counts": {
-      "cet4": 3758,
-      "cet6": 5304,
-      "ielts": 4242,
-      "toefl": 5063,
-      "travel": 227
+    "selected_used": 7983,
+    "reserve_used": 17,
+    "skipped_missing": 6,
+    "skipped_invalid": 0,
+    "skipped_duplicate": 11,
+    "level_counts": {
+      "1": 1606,
+      "2": 2004,
+      "3": 1995,
+      "4": 1596,
+      "5": 799
     },
-    "source_counts": {
-      "deepseek": 8000
-    }
+    "topic_counts": {
+      "action": 341,
+      "business": 550,
+      "culture": 555,
+      "daily": 857,
+      "description": 445,
+      "education": 399,
+      "emotion": 681,
+      "health": 620,
+      "law": 409,
+      "nature": 560,
+      "science": 334,
+      "social": 417,
+      "society": 647,
+      "tech": 244,
+      "travel": 499,
+      "work": 442
+    },
+    "tag_counts": {
+      "cet4": 3715,
+      "cet6": 5167,
+      "ielts": 4184,
+      "oxford": 2883,
+      "toefl": 4736,
+      "travel": 237
+    },
+    "lemma_links": 261,
+    "the_starter_ratio": 0.1456
+  },
+  "schedule_stats": {
+    "total_days": 1000,
+    "words_per_day": 8,
+    "single_concrete_topic_days": 994,
+    "compatible_pair_days": 3,
+    "general_only_days": 0,
+    "mixed_unrelated_days": 3,
+    "same_family_collisions": 0,
+    "avg_distinct_pos_per_day": 2.91
   },
   "selection_stats": {
     "target": 8000,
     "selected": 8000,
     "reserve": 300,
-    "tag_counts": {
-      "cet4": 3760,
-      "cet6": 5306,
-      "ielts": 4242,
-      "toefl": 5059,
-      "travel": 227
-    },
     "shortfall": 0,
+    "level_counts": {
+      "1": 1600,
+      "2": 2000,
+      "3": 2000,
+      "4": 1600,
+      "5": 800
+    },
+    "tag_counts": {
+      "cet4": 3721,
+      "cet6": 5176,
+      "ielts": 4191,
+      "oxford": 2890,
+      "toefl": 4729,
+      "travel": 237
+    },
+    "curated_included": 554,
+    "missing_ipa_for_llm": 20,
     "minimums_met": {
       "cet4": true,
       "cet6": true,
       "ielts": true,
       "toefl": true,
+      "oxford": true,
       "travel": true
-    }
-  },
-  "tatoeba_stats": {
-    "candidates": 8300,
-    "matched_words": 5686,
-    "examples": 5587,
-    "coverage": 0.6731,
-    "used_sentences": 5587,
-    "source_counts": {
-      "tatoeba": 5587
     }
   },
   "llm_usage": {
     "usage": {
-      "input_tokens": 544521,
-      "output_tokens": 1069445,
-      "requests": 337
+      "input_tokens": 821026,
+      "output_tokens": 678985,
+      "cache_hit_tokens": 36603,
+      "requests": 460
     },
-    "failures": [],
-    "prompt_sha256": "e31fa321cf6eab301e1550c8b73704ee65e128738463b99f739dff7ff032d6fa",
-    "model": "deepseek-flash[1m]"
+    "failures": [
+      "flourish",
+      "freelancer",
+      "layman",
+      "logout",
+      "opensource",
+      "snail"
+    ],
+    "prompt_sha256": "f500bb8e0d1a378e13cc8ce97692e7c80424518b3c6cda388a9d6392dd59ac48",
+    "model": "deepseek-chat"
   }
 }

@@ -2,74 +2,76 @@
 
 ## 目标
 
-从公开词库筛选约 8000 个高质量英语单词，为每个单词补齐音标、词性/中文释义、英文例句和中文翻译，输出 `data/words.jsonl`。单词与基础释义使用 ECDICT；例句通过当前 Claude Code 的 DeepSeek 网关批量生成。Tatoeba 英中句对会作为候选采集，但实测质量不一致，默认仅作兜底；`build --prefer-tatoeba` 可切换为 Tatoeba 优先。
+构建面向个人前端英语学习（**每日 8 词 × 1,000 天 + AI 基于当天 8 词生成主题阅读文章**）的 8,000 词高质量词库 [data/words.jsonl](../data/words.jsonl)，实现：
+
+1. **选词扎实无水词**：覆盖四级/六级/雅思/托福/牛津 3000 核心词及旅行/现代生活职场高频词，剔除人名地名、英美拼写重复、废词与超低龄小学基础词；
+2. **单一标准音标**：采用 MIT 许可 `open-dict-data/ipa-dict`（`en_US.txt`）通用美式 IPA，零编码乱码；
+3. **DeepSeek 深度精修**：清理老旧 ECDICT 脏释义，统一产出按常用度排序的现代核心释义、2–3 条母语高频搭配、多样化自然例句与语义主题/场景标注；
+4. **千天语义聚类编排**：确定性分配 `day: 1..1000`，每天严格 8 词，难度平滑爬坡、主题高内聚、词性均衡、同日零同词族撞车，保障 AI 生成的主题文章自然连贯。
 
 ## 数据流
 
 ```text
-ECDICT (ecdict.csv) ──► 解析/过滤/选词 ──► selected.jsonl + reserve.jsonl
-                                                │
-Tatoeba (cmn/eng TSV) ──► 变形匹配/评分 ──► tatoeba_examples.jsonl（候选/兜底）
-                                                │
-缺失例句 ──► DeepSeek Messages API ──► data/work/generated/*.jsonl
-                                                │
-               合并（默认 DeepSeek 优先，Tatoeba 兜底）/补 reserve/校验
-                                                │
-                         data/words.jsonl ◄────┘
-                         words.meta.json
+ECDICT + ipa-dict(en_US) + travel/modern_words
+        │
+        ▼  select（拼写去重 / 质量过滤 / 5 级分位数难度分级）
+data/work/selected.jsonl (8,000) + reserve.jsonl (300)
+        │
+        ▼  enrich（DeepSeek 官方 OpenAI 兼容 API，batch=12，断点续跑）
+data/work/enriched/*.jsonl（精修释义 / 高频搭配 / 多样例句 / topic+scene）
+        │
+        ▼  schedule + build（1,000 天 × 8 词聚类编排 / 去重 / 补 reserve）
+data/words.jsonl + data/words.meta.json
+        │
+        ▼  validate（全量 Schema / IPA 白名单 / 千天完整性 / 词形命中校验）
 ```
 
-## 选词规则
+## 选词与难度分级（`select`）
 
-- 只保留小写纯字母、长度 3–20 的 ECDICT 词条；排除 1–2 字母词、功能词和敏感词。
-- 必须有非空音标，且 `translation` 能解析出至少一个词性/中文义项。
-- 目标 tag：`cet4`、`cet6`、`ielts`、`toefl`；`data/travel_words.txt` 中能在 ECDICT 命中的旅行/生活词追加 `travel`。
-- 选取顺序：全部 CET4 → 全部 CET6 → 补齐 IELTS/TOEFL 最低覆盖 → 旅行/生活词 → IELTS/TOEFL 按词频补足 → 高频通用词补足。
-- 词频取 `min(bnc, frq)` 中大于 0 的值；`0` 视为未知；`collins`/`oxford` 作同频 tie-breaker。
-- 额外选约 300 个 reserve 词；生成例句失败时用 reserve 替换，保证最终恰好 8000 条。
-- 最终检查 `cet4/cet6/ielts/toefl` 覆盖量，任一 tag 少于 500 时在统计中告警。
+- **词形范围**：小写纯字母、长度 3–20；排除功能词、敏感词、基础基数词/星期月份、超低龄小学铁熟词、古旧拼写与商标词。
+- **权威来源白名单**：仅纳入含 `cet4`/`cet6`/`ielts`/`toefl`/`oxford` 或位于 `data/travel_words.txt` / `data/modern_words.txt` 的词，从根源阻断无标签人名/地名与纯分词混入。
+- **英美拼写去重**：内置显式映射表与后缀规则，保留国际更通行的主流美式拼写（如 `behavior`、`center`、`airplane`、`cigarette`），并将被合并变体的考试标签保留到主词。
+- **屈折词清洗**：对原词也在池内的屈折词，仅保留具有独立高频 `adj./n./prep./conj.` 用法的词（如 `abandoned`、`advanced`、`regarding`），剔除纯复数/纯动词变形占位。
+- **5 级渐进难度（`level: 1..5`）**：先选出最高价值的 8,000 词（+ 300 reserve），再基于考试层级、Oxford 3000、Collins 星级与真实语料词频 `min(bnc, frq)` 计算连续难度分，按 `20% / 25% / 25% / 20% / 10%` 精确划为：
+  - `Level 1`（1,600 词，Day 1–200）：高频基础唤醒；
+  - `Level 2`（2,000 词，Day 201–450）：四级核心与实用日常；
+  - `Level 3`（2,000 词，Day 451–700）：六级与职场/现代媒体；
+  - `Level 4`（1,600 词，Day 701–900）：雅思/托福读写进阶；
+  - `Level 5`（800 词，Day 901–1000）：高阶精准表达与精读词。
 
-## 释义与音标
+## 单一标准音标（`ipa.py`）
 
-- `translation` 按 `n.`、`v.`、`vt.`、`vi.`、`adj.`、`adv.` 等词性标记切分；`a.` 归一为 `adj.`，`ad.` 归一为 `adv.`。
-- 跳过 `[计]`、`[医]`、`[网络]`、`[地名]` 等专业域行；同一词性合并去重；最多 3 个词性、每个词性最多 3 个义项。
-- 中文用 OpenCC `t2s` 转简体。
-- 音标去空白、去 `[]`/`//`，`'` 转 `ˈ`，多个变体取第一个；无音标的词直接淘汰。
+- 主源为 `open-dict-data/ipa-dict` 的 `en_US.txt`（12.5 万+ 通用美式 IPA），多读音取第一常见读音。
+- 若未命中，则回退到规范清洗后的 ECDICT 音标（修复 `є→ɛ`、`^→ɡ`、`,` 多变体等历史乱码）。
+- 极少数现代新词若两处均缺失，交由 DeepSeek 补齐，并统一通过严格 IPA 字符白名单检验。
 
-## Tatoeba 匹配
+## DeepSeek 官方 API 批量精修（`enrich`）
 
-- 流式读取 `cmn_sentences.tsv.bz2`、`cmn-eng_links.tsv.bz2`、`eng_sentences.tsv.bz2`。
-- 链接文件按中文句 ID 自动判断列方向，建立 `eng_id → cmn_id` 映射。
-- 用 ECDICT `exchange` 的 `p/d/i/3/r/t/s` 变形做词边界匹配；无变形数据时使用简单后缀规则。
-- 质量门槛：英文 5–25 词、首字母大写、以 `.?!` 结尾、无 URL/邮箱/中文；中文含 CJK、长度合理；敏感词过滤。
-- 评分：精确词形优先、7–18 词优先、专名句降权；全局句子去重，一句只分配给一个词。
-- 每条例句保留 `source_id`（`eng:<id>/cmn:<id>`），用于 Tatoeba CC BY 署名与追溯。
-- 实测 Tatoeba 译文和语境质量不稳定，因此 `build` 默认优先 DeepSeek 例句，Tatoeba 仅填补 DeepSeek 缺失的词；`--prefer-tatoeba` 可反转优先级。
+- 端点：`POST ${DEEPSEEK_BASE_URL}/chat/completions`（默认 `https://api.deepseek.com`），模型默认 `deepseek-chat`，鉴权 `Authorization: Bearer ${DEEPSEEK_API_KEY}`，开启 `response_format={"type": "json_object"}`。
+- 提示词模板：[prompts/enrich_words.md](../prompts/enrich_words.md)。每批默认 12 词，保证注意力集中与输出结构稳定；遇截断、JSON 错误或单条校验失败自动拆半批/单词重试。
+- 本地强校验：
+  - 保留已有权威 `ipa-dict` 音标不被改写；
+  - `senses` 统一精简词性（`vt.`/`vi.` 合并为 `v.`），1–3 个词性、纯简体中文无英文残留；
+  - `collocations` 2–3 条，英文含目标词或其变形、中文自然准确；
+  - `example` 英文 7–28 词、含目标词或其变形、首尾标点规范，强制多样化主语与句式压低 `"The "` 开头比例；
+  - `topic` 严格命中 16 个固定枚举，并附细分 `scene` 标签供聚类使用。
+- 每批结果幂等写入 `data/work/enriched/<batch_id>.jsonl`，支持随时中断续跑。
 
-## DeepSeek 批量生成
+## 千天语义聚类编排（`schedule.py`）
 
-- 端点：`POST ${ANTHROPIC_BASE_URL}/v1/messages`（base URL 已以 `/v1` 结尾时用 `/messages`）。
-- 请求头：`Authorization: Bearer ${ANTHROPIC_AUTH_TOKEN}`、`anthropic-version: 2023-06-01`、`content-type: application/json`。
-- 模型从 `ANTHROPIC_MODEL` 读取；token 只从环境变量读取，不打印、不落盘。
-- 响应只取 `type == "text"` 的内容，忽略 `thinking`；`max_tokens=8192`，温度 0.6。
-- 每批 25 词；`stop_reason=max_tokens`、JSON 解析失败或条目校验失败时拆半批/单词重试。
-- 每条校验：包含目标词或合法变形、5–30 词、英文无中文、中文翻译含 CJK。
-- 每批成功写入 `data/work/generated/<batch_id>.jsonl`，按 word 幂等；同一命令重跑可断点续跑。
-- 持续失败的词由 reserve 词替换；不会写出缺字段的部分文件。
+将最终 8,000 词确定性地编排为 **1,000 天 × 每日 8 词**：
 
-## 最终校验
+1. **难度窗口分层**：按 `(level, rank, word)` 划分为每 100 天（800 词）一个难度窗口，保障整体由浅入深、同组难度差 ≤ 1。
+2. **主题与场景内聚**：窗口内将 14 个具象主题按 `(scene 聚类大小, scene, rank)` 排序，并将 `action` / `description` 通用动/形容词按比例均匀配入具象主题日（每组优先 5–8 个同具象主题词 + 0–3 个通用衔接词），避免纯名词堆砌，也让 AI 成文更自然。
+3. **相容尾数衔接**：单个具象主题尾数不足时，仅允许与预设相容主题对（如 `work+business`、`tech+science`、`nature+travel`、`emotion+social`、`society+law`）配对，杜绝毫不相干的词硬凑一天。
+4. **词性均衡与同词族避让**：选词优先补齐组内稀缺词性；全局扫描并交换消除同 `lemma` 及近亲词干（如 `abandon` 与 `abandoned`）的同日撞车；窗口内按主题轮转交错排日，保持每天的新鲜感。
+
+## 最终校验（`validate`）
 
 `uv run lingoflow validate data/words.jsonl --expect 8000` 检查：
 
-- 恰好 8000 条，单词唯一，schema 合法；
-- 音标格式 `/.../`，`senses` 非空；
-- 例句包含目标词或其变形，中文翻译含 CJK；
-- Tatoeba 例句有 `source_id`；
-- 无重复例句、无功能词/敏感词；
-- 统计各 tag 与来源数量。
-
-## 复现与许可
-
-- `data/words.meta.json` 记录模型名、prompt SHA256、ECDICT/Tatoeba 文件 SHA256、token 用量。
-- ECDICT 为 MIT；Tatoeba 为 CC BY 2.0 FR；DeepSeek 生成内容标注 `source: deepseek`。
-- 详细许可与署名见 `data/SOURCES.md`。
+- 恰好 8,000 条唯一单词，Schema 100% 合法；
+- 音标 100% 符合严格标准 IPA 字符白名单；
+- `day` 严格覆盖 `1..1000` 且每天恰好 8 词，同日零同词根冲突；
+- 例句 `en` 与 `zh` 均零重复，且每条例句与每条搭配均包含目标词或其合法变形；
+- 输出难度、主题、标签、搭配密度及 `"The "` 开头比例统计（超 25% 自动告警）。

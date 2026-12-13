@@ -3,6 +3,7 @@ from __future__ import annotations
 from lingoflow.ecdict import EcdictRecord, parse_tags
 from lingoflow.selection import (
     Candidate,
+    assign_progressive_levels,
     build_candidates,
     load_travel_words,
     read_candidates,
@@ -18,6 +19,8 @@ def make_record(
     translation: str = "n. 测试",
     phonetic: str = "test",
     freq: int = 100,
+    collins: int = 4,
+    oxford: int = 1,
     exchange: str = "",
 ) -> EcdictRecord:
     return EcdictRecord(
@@ -27,8 +30,8 @@ def make_record(
         tags=parse_tags(tags),
         bnc=freq,
         frq=0,
-        collins=5,
-        oxford=1,
+        collins=collins,
+        oxford=oxford,
         exchange_raw=exchange,
     )
 
@@ -36,71 +39,75 @@ def make_record(
 def build_pool() -> dict[str, Candidate]:
     records: list[EcdictRecord] = []
     travel_words: set[str] = set()
+    ipa_map: dict[str, str] = {}
     for index in range(40):
         word = f"{chr(97 + index % 26)}{chr(97 + (index // 26) % 26)}x"
-        if index < 12:
-            tags = "cet4"
-        elif index < 20:
-            tags = "cet6"
-        elif index < 24:
-            tags = "ielts"
-        elif index < 28:
-            tags = "toefl"
-        elif index < 32:
-            tags = ""
-            travel_words.add(word)
+        ipa_map[word] = "/tɛst/"
+        if index < 10:
+            records.append(make_record(word, "cet4", freq=500 + index, collins=5, oxford=1))
+        elif index < 18:
+            records.append(make_record(word, "cet4", freq=3800 + index, collins=3, oxford=0))
+        elif index < 26:
+            records.append(make_record(word, "cet6", freq=7000 + index, collins=2, oxford=0))
+        elif index < 34:
+            records.append(
+                make_record(word, "ielts toefl", freq=11000 + index, collins=1, oxford=0)
+            )
         else:
-            tags = ""
-        records.append(make_record(word, tags, freq=100 + index))
+            travel_words.add(word)
+            records.append(make_record(word, "", freq=14000 + index, collins=0, oxford=0))
+
     records.extend(
         [
             make_record("the", "cet4"),
             make_record("ab", "cet4"),
-            make_record("nophonetic", "cet4", phonetic=""),
-            make_record("nocjk", "cet4", translation="n. test"),
+            make_record("nophonetic", "cet4", phonetic="", collins=2, oxford=0),
+            make_record("nocjk", "cet4", translation="n. test", collins=2, oxford=0),
+            make_record("behaviour", "cet4", freq=900, collins=4, oxford=1),
+            make_record("behavior", "toefl", freq=800, collins=4, oxford=1),
+            make_record("protend", "cet6", freq=0, collins=0, oxford=0),
         ]
     )
-    return build_candidates(records, travel_words)
+    ipa_map["behaviour"] = "/bɪˈheɪvjɚ/"
+    ipa_map["behavior"] = "/bɪˈheɪvjɚ/"
+    return build_candidates(records, ipa_map, travel_words)
 
 
-def test_build_candidates_filters_invalid_entries() -> None:
+def test_build_candidates_filters_and_deduplicates_spellings() -> None:
     candidates = build_pool()
-    assert len(candidates) == 40
     assert "the" not in candidates
     assert "ab" not in candidates
     assert "nophonetic" not in candidates
     assert "nocjk" not in candidates
+    assert "protend" not in candidates
+    # British variant merged into US mainstream spelling with combined tags.
+    assert "behaviour" not in candidates
+    assert "behavior" in candidates
+    assert {"cet4", "toefl", "oxford"}.issubset(candidates["behavior"].tags)
 
 
-def test_build_candidates_prefers_richer_duplicate() -> None:
-    candidates = build_candidates(
-        [
-            make_record("alpha", ""),
-            make_record("alpha", "cet4 cet6"),
-        ],
-        set(),
-    )
-    assert candidates["alpha"].tags == frozenset({"cet4", "cet6"})
+def test_assign_progressive_levels_orders_easier_before_harder() -> None:
+    pool = build_pool()
+    cands = list(pool.values())
+    assign_progressive_levels(cands)
+    easy = next(c for c in cands if "cet4" in c.tags and c.collins == 5)
+    hard = next(c for c in cands if "ielts" in c.tags and c.collins == 1)
+    assert easy.level <= hard.level
 
 
 def test_select_candidates_and_round_trip(tmp_path) -> None:
     candidates = build_pool()
-    selected, reserve, stats = select_candidates(
-        candidates, target=30, reserve_size=5, travel_cap=4
-    )
-    assert len(selected) == 30
+    selected, reserve, stats = select_candidates(candidates, target=32, reserve_size=5)
+    assert len(selected) == 32
     assert len(reserve) == 5
-    assert len({candidate.word for candidate in selected}) == 30
-    tag_counts = stats["tag_counts"]
-    assert isinstance(tag_counts, dict)
-    for tag in ("cet4", "cet6", "ielts", "toefl", "travel"):
-        assert tag_counts.get(tag, 0) > 0
+    assert len({candidate.word for candidate in selected}) == 32
+    assert stats["shortfall"] == 0
 
     path = tmp_path / "selected.jsonl"
     write_candidates(path, selected)
     loaded = read_candidates(path)
     assert [candidate.word for candidate in loaded] == [candidate.word for candidate in selected]
-    assert loaded[0].senses[0].cn == ("测试",)
+    assert loaded[0].level == selected[0].level
 
 
 def test_load_travel_words(tmp_path) -> None:
