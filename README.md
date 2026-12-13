@@ -71,4 +71,4 @@
 
 - **ECDICT**（<https://github.com/skywind3000/ECDICT>，MIT License）：基础词表、词频、考试标签与词形变化。
 - **ipa-dict `en_US`**（<https://github.com/open-dict-data/ipa-dict>，MIT License）：标准通用美式 IPA 音标。
-- **DeepSeek (`deepseek-chat`)**：精修现代中文释义、高频搭配、多样化例句与主题归类。
+- **DeepSeek (`deepseek-flash`)**：精修现代中文释义、高频搭配、多样化例句与主题归类。

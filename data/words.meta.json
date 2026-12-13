@@ -3,7 +3,7 @@
   "word_count": 8000,
   "days": 1000,
   "words_per_day": 8,
-  "model": "deepseek-chat",
+  "model": "deepseek-flash",
   "prompt_sha256": "f500bb8e0d1a378e13cc8ce97692e7c80424518b3c6cda388a9d6392dd59ac48",
   "sources_sha256": {
     "ecdict.csv": "d1ecbdf9ee2b920afb6f430ca6b6bb9f559588cf0dff86e04bd255f9390843cc",
@@ -109,6 +109,6 @@
       "snail"
     ],
     "prompt_sha256": "f500bb8e0d1a378e13cc8ce97692e7c80424518b3c6cda388a9d6392dd59ac48",
-    "model": "deepseek-chat"
+    "model": "deepseek-flash"
   }
 }
