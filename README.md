@@ -1,22 +1,28 @@
 # lingoflow
 
-构建 8,000 词（**1,000 天 × 每日 8 词**）高质量英语学习 JSONL 词库，专为个人前端每日精学 + AI 基于当天 8 词生成主题阅读文章设计。
+个人英语学习平台（前后端开发中），主打 **每日 8 词 × 1,000 天渐进学习 + AI 主题阅读文章联动**。
 
-核心数据融合：
-- **ECDICT**（MIT）：权威学习词表筛选（CET4/CET6/IELTS/TOEFL/Oxford 3000）、词频、词形变化与原词关系；
-- **ipa-dict `en_US`**（MIT）：单一最常见国际标准通用美式 IPA 音标；
-- **DeepSeek 官方 API（`deepseek-chat`）**：批量精修现代核心释义、高频地道搭配、多样化自然例句与语义主题/场景标注；
-- **千天智能编排**：按 5 级难度平滑递增 + 同主题/场景高内聚 + 词性配比均衡 + 防同词族撞车，预排为 `day: 1..1000`。
+当前仓库已沉淀经过精修与校验的 **8,000 词精品静态词库**，可直接作为前后端应用的数据底座。
 
-## 数据文件
+## 目录结构
 
-- `data/words.jsonl`：最终数据集，恰好 8,000 行，按 `(day, rank, word)` 排序，每行一个 JSON。
-- `data/words.meta.json`：词数、难度/主题/标签统计、编排质量指标、生成模型、prompt 与源文件 SHA256、token 用量。
-- `data/SOURCES.md`：数据来源与开源许可说明。
-- `data/travel_words.txt`：旅行/生活补充词表。
-- `data/modern_words.txt`：现代互联网/职场/日常高频补充词表。
+```text
+.
+├── AGENTS.md            # 项目定位与词库契约（供 AI 协作开发读取）
+├── README.md            # 项目与词库说明
+└── data/
+    ├── words.jsonl      # 8,000 词正式词库（1,000 天 × 每日 8 词）
+    └── words.meta.json  # 词库维度统计与元数据摘要
+```
 
-### 每行格式
+## 词库概览（`data/words.jsonl`）
+
+- **规模与排序**：恰好 `8,000` 条唯一词条（UTF-8 JSON Lines），按 `(day, rank, word)` 排序，覆盖 `day: 1..1000`，每天严格 8 词。
+- **渐进难度**：分为 `level: 1..5` 五级梯度（L1 `1,606` / L2 `2,004` / L3 `1,995` / L4 `1,596` / L5 `799`），从四级基础唤醒平滑过渡到高阶精读。
+- **主题聚类**：每组 8 词按 16 个标准化主题预聚类（99.7% 高度语义内聚、日均 2.91 种词性、零同日词族冲突），便于 AI 基于当天 8 词生成自然连贯的主题阅读短文。
+- **内容质量**：统一采用标准通用美式单 IPA 音标（零乱码）、DeepSeek 精修现代核心释义、词均 2.98 条母语高频搭配及中英文零重复的多样化例句。
+
+### 单条数据样例
 
 ```json
 {
@@ -44,49 +50,25 @@
 }
 ```
 
-- `level`：`1..5` 五级渐进难度（L1 基础唤醒 → L5 高阶精读）。
-- `day`：`1..1000`，每天严格 8 词；支持前端直接切片按天学习（每天 8 词或 16 词）。
-- `topic`：16 个标准化主题枚举（14 个具象主题 + `action`/`description` 2 个通用衔接主题）。
-- `forms`：合法屈折变化列表（不含原词），用于 AI 文章中的目标词高亮与挖空测验。
-- `lemma`：可选字段，仅当派生/屈折词的原型也在 8,000 词内时输出（如 `abandoned` → `"abandon"`）。
-- `senses`：1–3 个精简现代词性（动词统一为 `v.`），按使用频率排序，第 1 项为核心义项。
-- `collocations`：2–3 条母语高频搭配（`en`/`zh`）。
+### 字段速查
 
-## 复现流程
+| 字段 | 说明 |
+| --- | --- |
+| `word` | 小写纯字母单词（唯一主键，主流美式拼写） |
+| `phonetic` | 单一标准通用美式 IPA 音标 |
+| `level` | 综合难度等级 `1..5` |
+| `rank` | 语料词频排名（越小越常用） |
+| `day` | 预编排学习日 `1..1000`（每天恰好 8 词） |
+| `topic` | 16 个标准化主题枚举之一 |
+| `forms` | 合法词形变化列表（不含原词，用于文章内高亮与挖空测验） |
+| `lemma` | 可选，派生/屈折词指向库内原词（如 `abandoned` → `abandon`） |
+| `senses` | 1–3 组现代精修词性与中文释义（`senses[0]` 为核心常用义） |
+| `collocations` | 2–3 条高频地道搭配（`en` / `zh`） |
+| `example` | 紧扣核心义项的自然英文例句与中文翻译（`en` / `zh`） |
+| `tags` | `cet4`、`cet6`、`ielts`、`toefl`、`oxford`、`travel` 参考标签 |
 
-```bash
-uv sync
-uv run lingoflow download
-uv run lingoflow select --target 8000 --reserve 300
+## 数据来源与许可
 
-# 注入 DeepSeek 官方 API 环境变量（DEEPSEEK_BASE_URL/DEEPSEEK_MODEL 可选，默认官网 deepseek-chat）
-export DEEPSEEK_API_KEY="<your-key>"
-
-# 小样本冒烟验证
-uv run lingoflow enrich --limit 48 --batch-size 12 --concurrency 4
-
-# 全量精修（按批落盘 data/work/enriched/，中断后重跑自动断点续跑）
-uv run lingoflow enrich --batch-size 12 --concurrency 16
-
-# 合并、执行 1,000 天×8 词聚类编排、写出正式产物并自动校验
-uv run lingoflow build --expect 8000
-uv run lingoflow validate data/words.jsonl --expect 8000
-```
-
-- `data/raw/` 与 `data/work/` 已加入 `.gitignore`。
-- 详细设计与编排口径见 [docs/data-pipeline.md](docs/data-pipeline.md)。
-
-## 质量检查
-
-```bash
-uv run ruff check .
-uv run ruff format --check .
-uv run pyright
-uv run pytest -q
-```
-
-最终校验会检查：8,000 条唯一词、Schema 合法性、标准 IPA 字符白名单（零乱码）、`day 1..1000` 每天恰好 8 词且无同词根冲突、中英文例句零重复、例句与搭配均命中目标词或其变形、`"The "` 模板开头比例监控及标签分布。
-
-## 许可
-
-详见 [data/SOURCES.md](data/SOURCES.md)。ECDICT 与 `open-dict-data/ipa-dict` 均为 MIT 许可；精修释义、搭配、主题与例句由 DeepSeek 官方 API 生成。
+- **ECDICT**（<https://github.com/skywind3000/ECDICT>，MIT License）：基础词表、词频、考试标签与词形变化。
+- **ipa-dict `en_US`**（<https://github.com/open-dict-data/ipa-dict>，MIT License）：标准通用美式 IPA 音标。
+- **DeepSeek (`deepseek-chat`)**：精修现代中文释义、高频搭配、多样化例句与主题归类。

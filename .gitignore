@@ -1,18 +1,10 @@
-.venv/
-__pycache__/
-*.py[cod]
-.pytest_cache/
-.ruff_cache/
-.pyright/
-.mypy_cache/
+# OS & editor junk
 .DS_Store
+Thumbs.db
 
+# Environment secrets & local temporary files
 .env
+.env.*
+!.env.example
 *.tmp
-
-# Downloaded corpora and resumable work files
-data/raw/
-data/work/
-
-# Temporary planning artifacts
-docs/plans/
+*.log

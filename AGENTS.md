@@ -1,36 +1,32 @@
 # lingoflow 开发规范
 
-继承全局 `AGENTS.md`；本文件仅记录本项目特有事实、命令与硬约束。
+继承全局 `AGENTS.md`；本文件记录本项目特有定位、目录与静态词库契约，供后续前后端应用开发直接复用。
 
 ## 项目定位
 
-- 构建 8,000 词（1,000 天 × 每日 8 词）高质量英语学习 JSONL 词库（`data/words.jsonl`）的 Python 数据流水线，融合 ECDICT 权威词频/变形、`ipa-dict` 标准美式 IPA、DeepSeek 官方 API 深度精修与千天语义聚类编排。
+- 个人英语学习平台（前后端架构待搭建），核心学习流为：**每日学习 8 个主题相关单词（1,000 天完成 8,000 词，支持多天连学）→ AI 基于当天单词生成自然连贯的主题阅读文章 → 文章内目标词高亮与间隔复习**。
+- 当前仓库已沉淀完整校验通过的 8,000 词静态词库，等待后续初始化后端与前端工程。
 
-## 常用命令
+## 目录结构
 
-- 安装同步：`uv sync`
-- 代码与类型检查：`uv run ruff check .`、`uv run ruff format --check .`、`uv run pyright`
-- 单元测试：`uv run pytest -q`
-- 数据校验与流水线：`uv run lingoflow validate data/words.jsonl --expect 8000`；完整复现命令见 [README.md](README.md)
+- `data/words.jsonl`：核心 8,000 词静态词库（UTF-8 JSON Lines，按 `(day, rank, word)` 排序）。
+- `data/words.meta.json`：词库统计摘要（`level` / `topic` / `tags` 精确分布、千天编排指标与源文件校验和），开发筛选器、看板或导入校验时优先查阅此文件。
+- `README.md`：项目说明、词条字段速查与数据许可署名。
 
-## 目录与模块
+## 词库契约与硬约束
 
-- `src/lingoflow/`：核心流水线包（`cli.py`、`config.py`、`ipa.py`、`ecdict.py`、`senses.py`、`selection.py`、`llm.py`、`schedule.py`、`pipeline.py`、`validate.py`、`schema.py`）
-- `prompts/`：DeepSeek 词条精修 Markdown 提示词模板（`enrich_words.md`）
-- `data/`：正式交付物（`words.jsonl`、`words.meta.json`、`SOURCES.md`、`travel_words.txt`、`modern_words.txt`）；`data/raw/` 与 `data/work/` 为已忽略的本地中间目录
-- `tests/`：pytest 单元测试（含 `respx` HTTP mock）
-- `docs/`：流水线设计文档
-
-## 项目约束
-
-- Python `>=3.12`，依赖通过 `uv add` / `uv remove` 增删、`uv lock` 更新，禁止手改 `uv.lock`。
-- `prompts/` 模板纳入版本管理，变量用 `{}`、字面量花括号用 `{{}}` 转义；修改提示词或精修逻辑时先用小样本冒烟（`--limit`）并验收真实输出。
-- `enrich` 通过环境变量 `DEEPSEEK_API_KEY`（及可选 `DEEPSEEK_BASE_URL`、`DEEPSEEK_MODEL`）调用 DeepSeek 官方 OpenAI 兼容接口，按批写 `data/work/enriched/` 支持断点续跑，禁止打印或落盘凭据。
-- `data/words.jsonl` 须严格满足 8,000 条唯一小写纯字母词（3–20 位）、严格标准 IPA 音标、1,000 天×每日 8 词无同词根冲突、中英文例句零重复、例句与搭配均命中目标词或其变形；`data/words.jsonl` 与 `data/words.meta.json` 为正式产物，不得随意清空或覆盖。
-
-## 按任务查阅
-
-| 涉及任务 | 先读文档 |
-| --- | --- |
-| 选词、难度分级、DeepSeek 精修与千天编排口径 | [数据流水线设计](docs/data-pipeline.md) |
-| 词库与音标许可说明 | [数据来源与许可](data/SOURCES.md) |
+- **资产保护**：`data/words.jsonl` 与 `data/words.meta.json` 为正式静态词库资产，非用户明确要求不得修改、截断或覆盖。
+- **数据解耦**：用户学习进度、复习调度（SRS/FSRS）、生词本及 AI 生成的历史文章均属动态业务数据，必须存入应用数据库并通过 `word` 关联，禁止回写静态词库。
+- **字段规格**（每行一个 JSON 对象，共 8,000 条，主键 `word` 唯一）：
+  - `word` (`string`)：小写纯字母（3–20 位），唯一主键，已去重英美拼写变体（主流美式拼写）。
+  - `phonetic` (`string`)：单一标准通用美式 IPA（`/.../`）。
+  - `level` (`1 | 2 | 3 | 4 | 5`)：5 级渐进难度（L1 基础唤醒 → L5 高阶精读），生文时可按当日均值控制文章阅读难度。
+  - `rank` (`int >= 1`)：真实语料词频排名（越小越常用）。
+  - `day` (`1..1000`)：预编排学习日编号，每天严格 8 词（同日 99.7% 主题高度内聚、词性均衡、零同词族冲突）。
+  - `topic` (`string`)：16 个固定枚举——14 个具象主题（`daily`、`travel`、`work`、`business`、`tech`、`health`、`education`、`society`、`nature`、`science`、`culture`、`emotion`、`social`、`law`）+ 2 个通用衔接主题（`action`、`description`）。
+  - `forms` (`string[]`)：合法屈折变形列表（不含 `word` 本身）；前端在 AI 生成的文章中做**目标词高亮、点击弹词卡、完形填空挖空**时，应匹配 `{word, ...forms}`。
+  - `lemma` (`string`, 可选)：仅当派生/屈折词的原型也位于本词库内时存在（如 `abandoned` → `"abandon"`），用于关联复习。
+  - `senses` (`{pos, cn}[]`, 1–3 项)：现代精修核心释义，`pos` 统一精简（动词一律 `v.`），**`senses[0]` 必为最常用核心义项**。
+  - `collocations` (`{en, zh}[]`, 2–3 项)：母语高频搭配，构建 AI 主题文章 Prompt 时建议随目标词一并传入以提升地道度。
+  - `example` (`{en, zh}`)：紧扣 `senses[0]` 的多样化自然例句与简体中文翻译，全库中英文均唯一。
+  - `tags` (`string[]`)：`cet4`、`cet6`、`ielts`、`toefl`、`oxford`、`travel` 的子集（可为空）。
